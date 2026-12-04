@@ -18,14 +18,6 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 
-# This fixture is used to enable custom integrations, otherwise the custom_components
-# folder will not be loaded.
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: None):  # noqa: ANN201, ARG001
-    """Enable custom integrations."""
-    return
-
-
 @pytest.fixture(autouse=True)
 def skip_first_refresh() -> Generator:
     """Skip the first refresh."""
