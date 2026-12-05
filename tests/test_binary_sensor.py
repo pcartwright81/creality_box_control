@@ -16,7 +16,7 @@ from custom_components.creality_box_control.const import DOMAIN
 from tests import TEST_CONFIG_ENTRY_ID, TEST_HOST, TEST_TITLE
 
 if TYPE_CHECKING:
-    from creality_wifi_box_client.creality_wifi_box_client import BoxInfo
+    from creality_wifi_box_client import BoxInfo
     from homeassistant.core import HomeAssistant
 
 EXPECTED_BINARY_STATES: dict[str, bool] = {
@@ -33,7 +33,7 @@ def coordinator(mock_box_info: BoxInfo) -> MagicMock:
         config_entry=MagicMock(
             data={CONF_HOST: TEST_HOST},
             entry_id=TEST_CONFIG_ENTRY_ID,
-            unique_id=mock_box_info.did_string,
+            unique_id=mock_box_info.did_string.get_secret_value(),
             title=TEST_TITLE,
             domain=DOMAIN,
         ),
@@ -72,20 +72,29 @@ async def test_binary_sensor_setup_entry(
     assert len(sensors) == len(ENTITY_DESCRIPTIONS)
 
 
-async def test_binary_sensor_reflects_updated_data(coordinator: MagicMock) -> None:
-    """Test binary sensor dynamically reflects coordinator data changes and None."""
-    upgrade_desc = ENTITY_DESCRIPTIONS[0]
-    sensor = CrealityBoxBinarySensor(
-        coordinator=coordinator, entity_description=upgrade_desc
+async def test_binary_sensor_reflects_updated_data(
+    coordinator: MagicMock, mock_box_info: BoxInfo
+) -> None:
+    """Test binary sensors dynamically reflect coordinator updates and None."""
+    upgrade_sensor = CrealityBoxBinarySensor(
+        coordinator=coordinator, entity_description=ENTITY_DESCRIPTIONS[0]
+    )
+    error_sensor = CrealityBoxBinarySensor(
+        coordinator=coordinator, entity_description=ENTITY_DESCRIPTIONS[1]
     )
 
-    assert sensor.is_on is False
+    assert upgrade_sensor.is_on is False
+    assert error_sensor.is_on is False
 
-    coordinator.data = MagicMock(upgrade_status=1)
-    assert sensor.is_on is True
+    coordinator.data = mock_box_info.model_copy(
+        update={"upgrade_status": 1, "error": 2}
+    )
+    assert upgrade_sensor.is_on is True
+    assert error_sensor.is_on is True
 
     coordinator.data = MagicMock(upgrade_status=None)
-    assert sensor.is_on is None
+    assert upgrade_sensor.is_on is None
 
     coordinator.data = None
-    assert sensor.is_on is None
+    assert upgrade_sensor.is_on is None
+    assert error_sensor.is_on is None

@@ -13,7 +13,7 @@ from .entity import CrealityBoxEntity
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from creality_wifi_box_client.creality_wifi_box_client import CrealityWifiBoxClient
+    from creality_wifi_box_client import CrealityWifiBoxClient
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 class CrealityBoxButtonEntityDescription(ButtonEntityDescription):
     """Describes a Creality Box button entity."""
 
-    press_fn: Callable[[CrealityWifiBoxClient], Awaitable[object]]
+    press_fn: Callable[[CrealityWifiBoxClient], Awaitable[None]]
 
 
 ENTITY_DESCRIPTIONS: tuple[CrealityBoxButtonEntityDescription, ...] = (

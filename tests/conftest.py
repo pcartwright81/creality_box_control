@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from creality_wifi_box_client.creality_wifi_box_client import BoxInfo
+from creality_wifi_box_client import BoxInfo
 
 
 @pytest.fixture

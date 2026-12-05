@@ -9,7 +9,7 @@ description = "Home Assistant Custom Component"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "creality-wifi-box-client==0.1.1",
+    "creality-wifi-box-client==0.2.0",
     "homeassistant==2026.12.0",
 ]
 

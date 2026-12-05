@@ -17,7 +17,7 @@ from .entity import CrealityBoxEntity
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from creality_wifi_box_client.creality_wifi_box_client import BoxInfo
+    from creality_wifi_box_client import BoxInfo
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -47,7 +47,7 @@ ENTITY_DESCRIPTIONS: tuple[CrealityBoxBinarySensorEntityDescription, ...] = (
         name="Error",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda x: x.error,
+        value_fn=lambda x: x.has_error,
     ),
 )
 

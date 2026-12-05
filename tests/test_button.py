@@ -20,7 +20,7 @@ from custom_components.creality_box_control.const import (
 from tests import TEST_CONFIG_ENTRY_ID, TEST_HOST, TEST_PORT, TEST_TITLE
 
 if TYPE_CHECKING:
-    from creality_wifi_box_client.creality_wifi_box_client import BoxInfo
+    from creality_wifi_box_client import BoxInfo
     from homeassistant.core import HomeAssistant
 
 BUTTON_CLIENT_METHODS: dict[str, str] = {
@@ -39,7 +39,7 @@ def coordinator(mock_box_info: BoxInfo) -> MagicMock:
         config_entry=MagicMock(
             data={CONF_HOST: TEST_HOST, CONF_PORT: TEST_PORT},
             entry_id=TEST_CONFIG_ENTRY_ID,
-            unique_id=mock_box_info.did_string,
+            unique_id=mock_box_info.did_string.get_secret_value(),
             title=TEST_TITLE,
         ),
     )
