@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from creality_wifi_box_client.creality_wifi_box_client import CrealityWifiBoxClient
+    from creality_wifi_box_client import CrealityWifiBoxClient
     from homeassistant.config_entries import ConfigEntry
 
     from .coordinator import CrealityBoxDataUpdateCoordinator

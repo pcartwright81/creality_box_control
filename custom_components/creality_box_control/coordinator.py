@@ -6,11 +6,11 @@ import asyncio
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from creality_wifi_box_client.creality_wifi_box_client import (
+from creality_wifi_box_client import (
     BoxInfo,
     CrealityWifiBoxClient,
+    CrealityWifiBoxError,
 )
-from creality_wifi_box_client.exceptions import CrealityWifiBoxError
 from homeassistant.const import CONF_HOST
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -69,7 +69,7 @@ class CrealityBoxDataUpdateCoordinator(DataUpdateCoordinator[BoxInfo]):
     async def async_execute_command(
         self,
         command_name: str,
-        action: Callable[[CrealityWifiBoxClient], Awaitable[object]],
+        action: Callable[[CrealityWifiBoxClient], Awaitable[None]],
     ) -> None:
         """Execute a printer command with timeout and refresh state."""
         try:

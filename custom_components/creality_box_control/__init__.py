@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from creality_wifi_box_client.creality_wifi_box_client import CrealityWifiBoxClient
+from creality_wifi_box_client import CrealityWifiBoxClient
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import REQUEST_TIMEOUT_SECONDS
 from .coordinator import CrealityBoxDataUpdateCoordinator
@@ -38,6 +39,7 @@ async def async_setup_entry(
         box_ip=entry.data[CONF_HOST],
         box_port=entry.data[CONF_PORT],
         timeout=REQUEST_TIMEOUT_SECONDS,
+        session=async_get_clientsession(hass),
     )
     coordinator = CrealityBoxDataUpdateCoordinator(
         hass=hass,
@@ -50,11 +52,7 @@ async def async_setup_entry(
     )
 
     # https://developers.home-assistant.io/docs/integration_fetching_data#coordinated-single-api-poll-for-data-for-all-entities
-    try:
-        await coordinator.async_config_entry_first_refresh()
-    except Exception:
-        await client.close()
-        raise
+    await coordinator.async_config_entry_first_refresh()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
@@ -67,9 +65,7 @@ async def async_unload_entry(
     entry: CrealityBoxControlConfigEntry,
 ) -> bool:
     """Handle removal of an entry."""
-    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        await entry.runtime_data.client.close()
-    return unload_ok
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_reload_entry(

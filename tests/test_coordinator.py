@@ -4,9 +4,10 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from creality_wifi_box_client.exceptions import (
+from creality_wifi_box_client import (
     ClientConnectionError,
     CommandError,
+    HttpResponseError,
 )
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.exceptions import HomeAssistantError
@@ -23,7 +24,7 @@ from custom_components.creality_box_control.coordinator import (
 from tests import TEST_CONFIG_ENTRY_ID, TEST_HOST, TEST_PORT, TEST_TITLE
 
 if TYPE_CHECKING:
-    from creality_wifi_box_client.creality_wifi_box_client import BoxInfo
+    from creality_wifi_box_client import BoxInfo
     from homeassistant.core import HomeAssistant
 
 
@@ -66,6 +67,7 @@ async def test_update_data_success(
     [
         TimeoutError("timed out"),
         ClientConnectionError("refused"),
+        HttpResponseError(503, "service unavailable"),
         OSError("socket error"),
     ],
 )
@@ -110,6 +112,7 @@ async def test_execute_command_success(
     [
         TimeoutError("timed out"),
         CommandError("printer busy"),
+        HttpResponseError(500, "internal error"),
         OSError("broken pipe"),
     ],
 )

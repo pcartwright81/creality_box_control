@@ -9,21 +9,20 @@ from typing import TYPE_CHECKING
 
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
-from creality_wifi_box_client.creality_wifi_box_client import (
-    CrealityWifiBoxClient,
-)
-from creality_wifi_box_client.exceptions import (
+from creality_wifi_box_client import (
     ClientConnectionError,
+    CrealityWifiBoxClient,
     InvalidResponseError,
     RequestTimeoutError,
 )
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PORT
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import DEFAULT_PORT, DOMAIN, LOGGER, REQUEST_TIMEOUT_SECONDS
 
 if TYPE_CHECKING:
-    from creality_wifi_box_client.creality_wifi_box_client import BoxInfo
+    from creality_wifi_box_client import BoxInfo
 
 _HOSTNAME_RE = re.compile(
     r"^(?=.{1,253}$)(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$"
@@ -85,7 +84,9 @@ class CrealityBoxFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 _errors["base"] = "unknown"
             else:
                 model = info.model.strip()
-                unique_id = (info.did_string or "").strip() or f"{host}:{port}"
+                unique_id = (
+                    info.did_string.get_secret_value().strip() or f"{host}:{port}"
+                )
                 await self.async_set_unique_id(unique_id)
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
@@ -115,14 +116,13 @@ class CrealityBoxFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def _async_validate_connection(self, host: str, port: int) -> BoxInfo:
         """Validate input, test connection, and return BoxInfo."""
-        async with (
-            asyncio.timeout(REQUEST_TIMEOUT_SECONDS),
-            CrealityWifiBoxClient(
-                box_ip=host,
-                box_port=port,
-                timeout=REQUEST_TIMEOUT_SECONDS,
-            ) as client,
-        ):
+        client = CrealityWifiBoxClient(
+            box_ip=host,
+            box_port=port,
+            timeout=REQUEST_TIMEOUT_SECONDS,
+            session=async_get_clientsession(self.hass),
+        )
+        async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
             info = await client.get_info()
         if not (info.model or "").strip():
             msg = "Model was blank."

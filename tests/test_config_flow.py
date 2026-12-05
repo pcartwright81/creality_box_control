@@ -5,27 +5,29 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from creality_wifi_box_client.exceptions import (
+from creality_wifi_box_client import (
     ClientConnectionError,
+    HttpResponseError,
     InvalidResponseError,
     RequestTimeoutError,
 )
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.loader import Integration
+from pydantic import SecretStr
 
 from custom_components.creality_box_control.config_flow import (
     CrealityBoxFlowHandler,
     InvalidHostError,
     _validate_host,
 )
-from custom_components.creality_box_control.const import DOMAIN
+from custom_components.creality_box_control.const import DOMAIN, REQUEST_TIMEOUT_SECONDS
 from tests import TEST_HOST, TEST_MODEL, TEST_PORT
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-    from creality_wifi_box_client.creality_wifi_box_client import BoxInfo
+    from creality_wifi_box_client import BoxInfo
     from homeassistant.core import HomeAssistant
 
 
@@ -70,11 +72,9 @@ def bypass_custom_component_scan(hass: HomeAssistant) -> Generator[None]:
 def _patch_client(
     get_info_return: object = None,
     get_info_side_effect: Exception | None = None,
-) -> MagicMock:
-    """Create a mock CrealityWifiBoxClient context manager."""
+) -> AsyncMock:
+    """Create a mock CrealityWifiBoxClient."""
     client = AsyncMock()
-    client.__aenter__.return_value = client
-    client.__aexit__.return_value = None
     if get_info_side_effect is not None:
         client.get_info.side_effect = get_info_side_effect
     else:
@@ -126,10 +126,17 @@ async def test_show_form(hass: HomeAssistant) -> None:
 async def test_create_entry(hass: HomeAssistant, mock_box_info: BoxInfo) -> None:
     """Test creating an entry and rejecting duplicate configuration."""
     client = _patch_client(get_info_return=mock_box_info)
+    mock_session = MagicMock()
 
-    with patch(
-        "custom_components.creality_box_control.config_flow.CrealityWifiBoxClient",
-        return_value=client,
+    with (
+        patch(
+            "custom_components.creality_box_control.config_flow.async_get_clientsession",
+            return_value=mock_session,
+        ),
+        patch(
+            "custom_components.creality_box_control.config_flow.CrealityWifiBoxClient",
+            return_value=client,
+        ) as mock_client_cls,
     ):
         result = await hass.config_entries.flow.async_init(
             DOMAIN,
@@ -140,7 +147,13 @@ async def test_create_entry(hass: HomeAssistant, mock_box_info: BoxInfo) -> None
         assert result["type"] == FlowResultType.CREATE_ENTRY
         assert result["title"] == f"{TEST_MODEL}@{TEST_HOST}"
         assert result["data"] == {CONF_HOST: TEST_HOST, CONF_PORT: TEST_PORT}
-        client.__aexit__.assert_awaited_once()
+        assert result["result"].unique_id == mock_box_info.did_string.get_secret_value()
+        mock_client_cls.assert_called_once_with(
+            box_ip=TEST_HOST,
+            box_port=TEST_PORT,
+            timeout=REQUEST_TIMEOUT_SECONDS,
+            session=mock_session,
+        )
 
         duplicate = await hass.config_entries.flow.async_init(
             DOMAIN,
@@ -149,6 +162,27 @@ async def test_create_entry(hass: HomeAssistant, mock_box_info: BoxInfo) -> None
         )
         assert duplicate["type"] == FlowResultType.ABORT
         assert duplicate["reason"] == "already_configured"
+
+
+async def test_create_entry_blank_did_falls_back_to_host_port(
+    hass: HomeAssistant, mock_box_info: BoxInfo
+) -> None:
+    """Test fallback unique_id when SecretStr did_string is empty."""
+    info = mock_box_info.model_copy(update={"did_string": SecretStr("   ")})
+    client = _patch_client(get_info_return=info)
+
+    with patch(
+        "custom_components.creality_box_control.config_flow.CrealityWifiBoxClient",
+        return_value=client,
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": "user"},
+            data={CONF_HOST: TEST_HOST, CONF_PORT: TEST_PORT},
+        )
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == f"{TEST_HOST}:{TEST_PORT}"
 
 
 async def test_invalid_host_form_error(hass: HomeAssistant) -> None:
@@ -166,6 +200,7 @@ async def test_invalid_host_form_error(hass: HomeAssistant) -> None:
     ("exc", "expected_error"),
     [
         (ClientConnectionError("refused"), "connection"),
+        (HttpResponseError(500, "server error"), "connection"),
         (RequestTimeoutError("timeout"), "connection"),
         (TimeoutError("timeout"), "connection"),
         (OSError("network down"), "connection"),
@@ -211,7 +246,9 @@ async def test_blank_model(hass: HomeAssistant) -> None:
     assert result["errors"] == {"base": "invalid_response"}
 
 
-async def test_validate_connection_success(mock_box_info: BoxInfo) -> None:
+async def test_validate_connection_success(
+    hass: HomeAssistant, mock_box_info: BoxInfo
+) -> None:
     """Test successful credential validation."""
     client = _patch_client(get_info_return=mock_box_info)
     with patch(
@@ -219,13 +256,13 @@ async def test_validate_connection_success(mock_box_info: BoxInfo) -> None:
         return_value=client,
     ):
         handler = CrealityBoxFlowHandler()
+        handler.hass = hass
         result = await handler._async_validate_connection(TEST_HOST, TEST_PORT)  # noqa: SLF001
         assert result == mock_box_info
         client.get_info.assert_awaited_once()
-        client.__aexit__.assert_awaited_once()
 
 
-async def test_validate_connection_blank_model_raises() -> None:
+async def test_validate_connection_blank_model_raises(hass: HomeAssistant) -> None:
     """Test failed validation when model is blank or None."""
     client = _patch_client(get_info_return=MagicMock(model=None))
     with patch(
@@ -233,6 +270,6 @@ async def test_validate_connection_blank_model_raises() -> None:
         return_value=client,
     ):
         handler = CrealityBoxFlowHandler()
+        handler.hass = hass
         with pytest.raises(ValueError, match=r"Model was blank\."):
             await handler._async_validate_connection(TEST_HOST, TEST_PORT)  # noqa: SLF001
-        client.__aexit__.assert_awaited_once()

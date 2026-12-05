@@ -18,17 +18,17 @@ from custom_components.creality_box_control.sensor import (
 from tests import TEST_CONFIG_ENTRY_ID, TEST_HOST, TEST_TITLE
 
 if TYPE_CHECKING:
-    from creality_wifi_box_client.creality_wifi_box_client import BoxInfo
+    from creality_wifi_box_client import BoxInfo
     from homeassistant.core import HomeAssistant
 
-EXPECTED_SENSOR_VALUES: dict[str, int | str] = {
+EXPECTED_SENSOR_VALUES: dict[str, int | float | str] = {
     "wanip": TEST_HOST,
     "state": "Printing",
     "print_job_time": 7200,
     "print_left_time": 3600,
     "print_name": "MyPrint.gcode",
-    "nozzle_temp": 212,
-    "bed_temp": 60,
+    "nozzle_temp": 212.0,
+    "bed_temp": 60.0,
     "print_progress": 56,
 }
 
@@ -41,7 +41,7 @@ def coordinator(mock_box_info: BoxInfo) -> MagicMock:
         config_entry=MagicMock(
             data={CONF_HOST: TEST_HOST},
             entry_id=TEST_CONFIG_ENTRY_ID,
-            unique_id=mock_box_info.did_string,
+            unique_id=mock_box_info.did_string.get_secret_value(),
             title=TEST_TITLE,
             domain=DOMAIN,
         ),

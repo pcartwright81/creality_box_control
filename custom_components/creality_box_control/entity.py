@@ -29,7 +29,9 @@ class CrealityBoxEntity(CoordinatorEntity[CrealityBoxDataUpdateCoordinator]):
         self.entity_description = description
 
         did_string = (
-            (coordinator.data.did_string or "").strip() if coordinator.data else ""
+            coordinator.data.did_string.get_secret_value().strip()
+            if coordinator.data
+            else ""
         )
         device_id = (
             did_string
