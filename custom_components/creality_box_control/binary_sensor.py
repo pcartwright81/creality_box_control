@@ -6,9 +6,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
+from homeassistant.const import EntityCategory
 
 from .entity import CrealityBoxEntity
 
@@ -34,10 +36,18 @@ ENTITY_DESCRIPTIONS: tuple[CrealityBoxBinarySensorEntityDescription, ...] = (
     CrealityBoxBinarySensorEntityDescription(
         key="upgrade_status",
         name="Upgrade Available",
-        value_fn=lambda x: bool(x.upgrade_status),
+        device_class=BinarySensorDeviceClass.UPDATE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda x: (
+            None if x.upgrade_status is None else bool(int(x.upgrade_status))
+        ),
     ),
     CrealityBoxBinarySensorEntityDescription(
-        key="error", name="error", value_fn=lambda x: x.error
+        key="error",
+        name="Error",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda x: x.error,
     ),
 )
 
@@ -57,8 +67,10 @@ async def async_setup_entry(
     )
 
 
-class CrealityBoxBinarySensor(CrealityBoxEntity, BinarySensorEntity):  # pyright: ignore[reportIncompatibleVariableOverride]
+class CrealityBoxBinarySensor(CrealityBoxEntity, BinarySensorEntity):
     """creality_box_control binary_sensor class."""
+
+    entity_description: CrealityBoxBinarySensorEntityDescription
 
     def __init__(
         self,
@@ -67,13 +79,10 @@ class CrealityBoxBinarySensor(CrealityBoxEntity, BinarySensorEntity):  # pyright
     ) -> None:
         """Initialize the binary_sensor class."""
         super().__init__(coordinator, entity_description)
-        self._update_attr_value()
 
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        self._update_attr_value()
-        super()._handle_coordinator_update()
-
-    def _update_attr_value(self) -> None:
-        """Update the _attr_is_on value based on the coordinator data."""
-        self._attr_is_on = self.entity_description.value_fn(self.coordinator.data)  # pyright: ignore[reportAttributeAccessIssue]
+    @property
+    def is_on(self) -> bool | None:
+        """Return true if the binary sensor is on."""
+        if self.coordinator.data is None:
+            return None
+        return self.entity_description.value_fn(self.coordinator.data)

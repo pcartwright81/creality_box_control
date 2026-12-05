@@ -5,32 +5,39 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from creality_wifi_box_client.exceptions import (
+    ClientConnectionError,
+    InvalidResponseError,
+    RequestTimeoutError,
+)
+from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.loader import Integration
 
-from custom_components.creality_box_control.config_flow import CrealityBoxFlowHandler
-from custom_components.creality_box_control.const import DOMAIN, HOST, MODEL, PORT
+from custom_components.creality_box_control.config_flow import (
+    CrealityBoxFlowHandler,
+    InvalidHostError,
+    _validate_host,
+)
+from custom_components.creality_box_control.const import DOMAIN
 from tests import TEST_HOST, TEST_MODEL, TEST_PORT
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from creality_wifi_box_client.creality_wifi_box_client import BoxInfo
     from homeassistant.core import HomeAssistant
 
-pytestmark = pytest.mark.asyncio
-
 
 @pytest.fixture(autouse=True)
-def bypass_custom_component_scan(hass: HomeAssistant):  # noqa: ANN201
-    """Manually register our integration."""
-    # Path to your actual component folder
+def bypass_custom_component_scan(hass: HomeAssistant) -> Generator[None]:
+    """Manually register our integration and prevent background entry setup."""
     component_path = (
         pathlib.Path(__file__).parent.parent
         / "custom_components"
         / "creality_box_control"
     )
 
-    # Create a dummy Integration object representing your component
-    # This manually mimics what the loader would create if it scanned the disk
     integration = Integration(
         hass=hass,
         pkg_path=f"custom_components.{DOMAIN}",
@@ -47,18 +54,64 @@ def bypass_custom_component_scan(hass: HomeAssistant):  # noqa: ANN201
         },
     )
 
-    # Patch the loader to return OUR integration object immediately
-    with patch(
-        "homeassistant.loader.async_get_custom_components",
-        return_value={DOMAIN: integration},
+    with (
+        patch(
+            "homeassistant.loader.async_get_custom_components",
+            return_value={DOMAIN: integration},
+        ),
+        patch(
+            "custom_components.creality_box_control.async_setup_entry",
+            return_value=True,
+        ),
     ):
         yield
 
 
-@pytest.fixture
-def mock_client() -> AsyncMock:
-    """Mock the client."""
-    return AsyncMock()
+def _patch_client(
+    get_info_return: object = None,
+    get_info_side_effect: Exception | None = None,
+) -> MagicMock:
+    """Create a mock CrealityWifiBoxClient context manager."""
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+    if get_info_side_effect is not None:
+        client.get_info.side_effect = get_info_side_effect
+    else:
+        client.get_info.return_value = get_info_return
+    return client
+
+
+@pytest.mark.parametrize(
+    ("raw_host", "expected"),
+    [
+        ("192.168.1.50", "192.168.1.50"),
+        ("  192.168.1.50  ", "192.168.1.50"),
+        ("creality-box.local", "creality-box.local"),
+        ("printer01", "printer01"),
+    ],
+)
+def test_validate_host_valid(raw_host: str, expected: str) -> None:
+    """Test valid IP addresses and hostnames."""
+    assert _validate_host(raw_host) == expected
+
+
+@pytest.mark.parametrize(
+    "raw_host",
+    [
+        "",
+        "   ",
+        "http://192.168.1.50",
+        "192.168.1.50/admin",
+        "user@192.168.1.50",
+        "-badhost",
+        "bad host",
+    ],
+)
+def test_validate_host_invalid(raw_host: str) -> None:
+    """Test invalid host strings raise InvalidHostError."""
+    with pytest.raises(InvalidHostError):
+        _validate_host(raw_host)
 
 
 async def test_show_form(hass: HomeAssistant) -> None:
@@ -66,97 +119,120 @@ async def test_show_form(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": "user"}
     )
-    assert "type" in result
-    assert "step_id" in result
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "user"
 
 
-async def test_create_entry(
-    hass: HomeAssistant, mock_client: AsyncMock, mock_box_info: BoxInfo
-) -> None:
-    """Test creating an entry."""
-    # Arrange
-    mock_client.get_info = AsyncMock(return_value=mock_box_info)
+async def test_create_entry(hass: HomeAssistant, mock_box_info: BoxInfo) -> None:
+    """Test creating an entry and rejecting duplicate configuration."""
+    client = _patch_client(get_info_return=mock_box_info)
 
-    # We patch the internal method or the client method used by the flow
     with patch(
-        "creality_wifi_box_client.creality_wifi_box_client.CrealityWifiBoxClient.get_info",
-        return_value=mock_box_info,
+        "custom_components.creality_box_control.config_flow.CrealityWifiBoxClient",
+        return_value=client,
     ):
-        # Act
         result = await hass.config_entries.flow.async_init(
             DOMAIN,
             context={"source": "user"},
-            data={HOST: TEST_HOST, PORT: TEST_PORT},
+            data={CONF_HOST: f" {TEST_HOST} ", CONF_PORT: TEST_PORT},
         )
 
-        # Assert
         assert result["type"] == FlowResultType.CREATE_ENTRY
         assert result["title"] == f"{TEST_MODEL}@{TEST_HOST}"
-        assert result["data"] == {HOST: TEST_HOST, PORT: TEST_PORT, MODEL: TEST_MODEL}
+        assert result["data"] == {CONF_HOST: TEST_HOST, CONF_PORT: TEST_PORT}
+        client.__aexit__.assert_awaited_once()
+
+        duplicate = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": "user"},
+            data={CONF_HOST: TEST_HOST, CONF_PORT: TEST_PORT},
+        )
+        assert duplicate["type"] == FlowResultType.ABORT
+        assert duplicate["reason"] == "already_configured"
 
 
-async def test_cannot_connect(hass: HomeAssistant) -> None:
-    """Test handling connection errors."""
-    # Force the client mock (if used by the flow via a factory/patch) to raise
+async def test_invalid_host_form_error(hass: HomeAssistant) -> None:
+    """Test invalid host surfaces invalid_host error without connecting."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": "user"},
+        data={CONF_HOST: "http://192.168.1.50/bad", CONF_PORT: TEST_PORT},
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_host"}
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_error"),
+    [
+        (ClientConnectionError("refused"), "connection"),
+        (RequestTimeoutError("timeout"), "connection"),
+        (TimeoutError("timeout"), "connection"),
+        (OSError("network down"), "connection"),
+        (InvalidResponseError("bad json"), "invalid_response"),
+        (RuntimeError("unexpected"), "unknown"),
+    ],
+)
+async def test_connection_and_unexpected_errors(
+    hass: HomeAssistant, exc: Exception, expected_error: str
+) -> None:
+    """Test error classification during user step."""
+    client = _patch_client(get_info_side_effect=exc)
+
     with patch(
-        "creality_wifi_box_client.creality_wifi_box_client.CrealityWifiBoxClient.get_info",
-        side_effect=Exception("Connection error"),
+        "custom_components.creality_box_control.config_flow.CrealityWifiBoxClient",
+        return_value=client,
     ):
-        # Act
         result = await hass.config_entries.flow.async_init(
             DOMAIN,
             context={"source": "user"},
-            data={HOST: TEST_HOST, PORT: TEST_PORT},
+            data={CONF_HOST: TEST_HOST, CONF_PORT: TEST_PORT},
         )
 
-    # Assert
     assert result["type"] == FlowResultType.FORM
-    assert result["errors"] == {"base": "unknown"}
+    assert result["errors"] == {"base": expected_error}
 
 
 async def test_blank_model(hass: HomeAssistant) -> None:
     """Test handling a blank model."""
-    info = MagicMock(model="")
+    client = _patch_client(get_info_return=MagicMock(model="   "))
 
     with patch(
-        "creality_wifi_box_client.creality_wifi_box_client.CrealityWifiBoxClient.get_info",
-        return_value=info,
+        "custom_components.creality_box_control.config_flow.CrealityWifiBoxClient",
+        return_value=client,
     ):
-        # Act
         result = await hass.config_entries.flow.async_init(
             DOMAIN,
             context={"source": "user"},
-            data={HOST: TEST_HOST, PORT: TEST_PORT},
+            data={CONF_HOST: TEST_HOST, CONF_PORT: TEST_PORT},
         )
 
-    # Assert - It should error and show the form again
     assert result["type"] == FlowResultType.FORM
-    assert result["errors"] == {"base": "unknown"}
+    assert result["errors"] == {"base": "invalid_response"}
 
 
-async def test__test_connect_and_get_model_success(mock_box_info: BoxInfo) -> None:
+async def test_validate_connection_success(mock_box_info: BoxInfo) -> None:
     """Test successful credential validation."""
+    client = _patch_client(get_info_return=mock_box_info)
     with patch(
-        "creality_wifi_box_client.creality_wifi_box_client.CrealityWifiBoxClient.get_info",
-        return_value=mock_box_info,
-    ) as mock_test_connection:
+        "custom_components.creality_box_control.config_flow.CrealityWifiBoxClient",
+        return_value=client,
+    ):
         handler = CrealityBoxFlowHandler()
-        result = await handler._test_connect_and_get_model(TEST_HOST, TEST_PORT)  # noqa: SLF001
-        assert result == TEST_MODEL
-        mock_test_connection.assert_called_once_with()
+        result = await handler._async_validate_connection(TEST_HOST, TEST_PORT)  # noqa: SLF001
+        assert result == mock_box_info
+        client.get_info.assert_awaited_once()
+        client.__aexit__.assert_awaited_once()
 
 
-async def test__test_connect_and_get_model_error() -> None:
-    """Test failed credential validation."""
+async def test_validate_connection_blank_model_raises() -> None:
+    """Test failed validation when model is blank or None."""
+    client = _patch_client(get_info_return=MagicMock(model=None))
     with patch(
-        "creality_wifi_box_client.creality_wifi_box_client.CrealityWifiBoxClient.get_info",
-        return_value=MagicMock(model=""),
-    ) as mock_test_connection:
+        "custom_components.creality_box_control.config_flow.CrealityWifiBoxClient",
+        return_value=client,
+    ):
         handler = CrealityBoxFlowHandler()
-        with pytest.raises(ValueError) as exc_info:  # noqa: PT011
-            await handler._test_connect_and_get_model(TEST_HOST, TEST_PORT)  # noqa: SLF001
-
-        assert str(exc_info.value) == "Model was blank."
-        mock_test_connection.assert_called_once_with()
+        with pytest.raises(ValueError, match=r"Model was blank\."):
+            await handler._async_validate_connection(TEST_HOST, TEST_PORT)  # noqa: SLF001
+        client.__aexit__.assert_awaited_once()

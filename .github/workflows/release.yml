@@ -21,9 +21,9 @@ jobs:
         shell: "bash"
         run: |
           cd "${{ github.workspace }}/custom_components/creality_box_control"
-          zip -r creality_box_control.zip . -x "*.pyc" -x "__pycache__/*"
+          zip -r "${{ runner.temp }}/creality_box_control.zip" . -x "*.pyc" -x "__pycache__/*"
 
       - name: "Upload the ZIP file to the release"
-        uses: "softprops/action-gh-release@v3"
+        uses: "softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60" # v3
         with:
-          files: ${{ github.workspace }}/custom_components/creality_box_control/creality_box_control.zip
+          files: "${{ runner.temp }}/creality_box_control.zip"

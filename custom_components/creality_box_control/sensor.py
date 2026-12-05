@@ -3,20 +3,26 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from homeassistant.components.sensor import SensorEntity, SensorEntityDescription
-from homeassistant.components.sensor.const import SensorDeviceClass
-from homeassistant.const import UnitOfTemperature
-
-from custom_components.creality_box_control.const import LOGGER
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 
 from .entity import CrealityBoxEntity
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from datetime import time
+    from datetime import datetime, time
 
     from creality_wifi_box_client.creality_wifi_box_client import BoxInfo
     from homeassistant.core import HomeAssistant
@@ -25,38 +31,75 @@ if TYPE_CHECKING:
     from .coordinator import CrealityBoxDataUpdateCoordinator
     from .data import CrealityBoxControlConfigEntry
 
+STATE_OPTIONS = ["Offline", "Printing", "Stopping", "Suspending", "Idle"]
+STATE_PRINTING = 1
+STATE_STOPPING = 4
+STATE_SUSPENDING = 5
+
+
+def _clamp_duration(seconds: int | None) -> int | None:
+    """Return non-negative duration seconds or None if unavailable."""
+    if seconds is None:
+        return None
+    return max(0, seconds)
+
+
+def _map_state(state: int, connect: int) -> str:
+    """Map Creality Box numeric state and connect flags to a human-readable state."""
+    # Pieced together from
+    # https://github.com/CrealityOfficial/CrealityPrint/tree/release-v5.0.3/plugins/CrealityUI/CrealityUI/lanprinterqml
+    if connect != 1:
+        return "Offline"
+    if state == STATE_PRINTING:
+        return "Printing"
+    if state == STATE_STOPPING:
+        return "Stopping"
+    if state == STATE_SUSPENDING:
+        return "Suspending"
+    return "Idle"
+
 
 @dataclass(frozen=True, kw_only=True)
-class CrealityBoxSensorEntityDescription(
-    SensorEntityDescription, frozen_or_thawed=True
-):
+class CrealityBoxSensorEntityDescription(SensorEntityDescription):
     """A class that describes sensor entities."""
 
-    value_fn: Callable[[BoxInfo], float | str | datetime | time | None]
+    value_fn: Callable[[BoxInfo], int | float | str | datetime | time | None]
 
 
-ENTITY_DESCRIPTIONS = (
+ENTITY_DESCRIPTIONS: tuple[CrealityBoxSensorEntityDescription, ...] = (
     CrealityBoxSensorEntityDescription(
-        key="wanip", name="IP Address", value_fn=lambda x: x.wanip
+        key="wanip",
+        name="IP Address",
+        icon="mdi:ip-network",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda x: x.wanip,
     ),
     CrealityBoxSensorEntityDescription(
         key="state",
         name="Current State",
+        icon="mdi:printer-3d",
+        device_class=SensorDeviceClass.ENUM,
+        options=STATE_OPTIONS,
         value_fn=lambda x: _map_state(x.state, x.connect),
     ),
     CrealityBoxSensorEntityDescription(
         key="print_job_time",
         name="Time Running",
-        value_fn=lambda x: _to_time_left(x.print_job_time),
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        value_fn=lambda x: _clamp_duration(x.print_job_time),
     ),
     CrealityBoxSensorEntityDescription(
         key="print_left_time",
         name="Time Left",
-        value_fn=lambda x: _to_time_left(x.print_left_time),
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        value_fn=lambda x: _clamp_duration(x.print_left_time),
     ),
     CrealityBoxSensorEntityDescription(
         key="print_name",
         name="Currently Printing",
+        icon="mdi:file-document-outline",
         value_fn=lambda x: x.print_name,
     ),
     CrealityBoxSensorEntityDescription(
@@ -64,6 +107,7 @@ ENTITY_DESCRIPTIONS = (
         name="Nozzle Temp",
         value_fn=lambda x: x.nozzle_temp,
         device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
         suggested_unit_of_measurement=UnitOfTemperature.CELSIUS,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
     ),
@@ -72,39 +116,19 @@ ENTITY_DESCRIPTIONS = (
         name="Bed Temp",
         value_fn=lambda x: x.bed_temp,
         device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
         suggested_unit_of_measurement=UnitOfTemperature.CELSIUS,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
     ),
     CrealityBoxSensorEntityDescription(
         key="print_progress",
         name="Job Percentage",
+        icon="mdi:percent",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
         value_fn=lambda x: x.print_progress,
-        native_unit_of_measurement="%",
     ),
 )
-
-
-def _map_state(state: int, connect: int) -> str:
-    # Map the state
-    # Pieced together from
-    # https://github.com/CrealityOfficial/CrealityPrint/tree/release-v5.0.3/plugins/CrealityUI/CrealityUI/lanprinterqml
-    LOGGER.debug(f"State:{state} Connect:{connect}")
-    if connect != 1:
-        return "Offline"
-    printing = 1
-    stopping = 4
-    suspending = 5
-    if state == printing:
-        return "Printing"
-    if state == stopping:
-        return "Stopping"
-    if state == suspending:
-        return "Suspending"
-    return "Idle"
-
-
-def _to_time_left(seconds_left: int) -> str:
-    return str(timedelta(seconds=seconds_left))
 
 
 async def async_setup_entry(
@@ -122,8 +146,10 @@ async def async_setup_entry(
     )
 
 
-class CrealityBoxSensor(CrealityBoxEntity, SensorEntity):  # pyright: ignore[reportIncompatibleVariableOverride]
+class CrealityBoxSensor(CrealityBoxEntity, SensorEntity):
     """creality_box_control Sensor class."""
+
+    entity_description: CrealityBoxSensorEntityDescription
 
     def __init__(
         self,
@@ -134,6 +160,8 @@ class CrealityBoxSensor(CrealityBoxEntity, SensorEntity):  # pyright: ignore[rep
         super().__init__(coordinator, entity_description)
 
     @property
-    def native_value(self) -> Any:  # pyright: ignore[reportIncompatibleVariableOverride] # noqa: ANN401
+    def native_value(self) -> int | float | str | datetime | time | None:
         """Return the native value of the sensor."""
-        return self.entity_description.value_fn(self.coordinator.data)  # pyright: ignore[reportAttributeAccessIssue]
+        if self.coordinator.data is None:
+            return None
+        return self.entity_description.value_fn(self.coordinator.data)

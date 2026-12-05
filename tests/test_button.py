@@ -4,10 +4,12 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from homeassistant.const import CONF_HOST, CONF_PORT
 
 from custom_components.creality_box_control.button import (
     ENTITY_DESCRIPTIONS,
     CrealityBoxButton,
+    CrealityBoxButtonEntityDescription,
     async_setup_entry,
 )
 from custom_components.creality_box_control.const import (
@@ -15,62 +17,91 @@ from custom_components.creality_box_control.const import (
     PRINT_RESUME,
     PRINT_STOP,
 )
-from tests import TEST_CONFIG_ENTRY_ID, TEST_TITLE
+from tests import TEST_CONFIG_ENTRY_ID, TEST_HOST, TEST_PORT, TEST_TITLE
 
 if TYPE_CHECKING:
+    from creality_wifi_box_client.creality_wifi_box_client import BoxInfo
     from homeassistant.core import HomeAssistant
+
+BUTTON_CLIENT_METHODS: dict[str, str] = {
+    PRINT_PAUSE: "pause_print",
+    PRINT_RESUME: "resume_print",
+    PRINT_STOP: "stop_print",
+}
 
 
 @pytest.fixture
-def coordinator() -> MagicMock:
+def coordinator(mock_box_info: BoxInfo) -> MagicMock:
     """Mock the coordinator."""
     coordinator = MagicMock(
+        data=mock_box_info,
+        last_update_success=True,
         config_entry=MagicMock(
-            data={"host": "1.2.3.4", "port": 81, "model": "CR-10"},
+            data={CONF_HOST: TEST_HOST, CONF_PORT: TEST_PORT},
             entry_id=TEST_CONFIG_ENTRY_ID,
+            unique_id=mock_box_info.did_string,
             title=TEST_TITLE,
         ),
     )
-    coordinator.send_command = AsyncMock()  # Make it an AsyncMock
+    coordinator.async_execute_command = AsyncMock()
     return coordinator
 
 
 @pytest.mark.parametrize(
-    "command",
-    [
-        (PRINT_STOP),
-        (PRINT_PAUSE),
-        (PRINT_RESUME),
-    ],
+    "entity_description",
+    ENTITY_DESCRIPTIONS,
+    ids=lambda d: d.key,
 )
 async def test_buttons(
     coordinator: MagicMock,
-    command: str,
+    entity_description: CrealityBoxButtonEntityDescription,
 ) -> None:
-    """Test button press."""
+    """Test every production button press delegates its press_fn to coordinator."""
     button = CrealityBoxButton(
         coordinator=coordinator,
-        entity_description=MagicMock(key=command),
+        entity_description=entity_description,
     )
-    # Act
     await button.async_press()
-    # Assert
-    coordinator.send_command.assert_awaited_once_with(command)
+
+    coordinator.async_execute_command.assert_awaited_once_with(
+        entity_description.key,
+        entity_description.press_fn,
+    )
+
+    mock_client = AsyncMock()
+    await entity_description.press_fn(mock_client)
+    getattr(
+        mock_client, BUTTON_CLIENT_METHODS[entity_description.key]
+    ).assert_awaited_once()
 
 
-async def test_button_setup_entry(hass: HomeAssistant) -> None:
+async def test_button_availability(coordinator: MagicMock) -> None:
+    """Test button availability reflects coordinator health and printer connection."""
+    button = CrealityBoxButton(
+        coordinator=coordinator,
+        entity_description=ENTITY_DESCRIPTIONS[0],
+    )
+    assert button.available is True
+
+    coordinator.data = MagicMock(connect=0)
+    assert button.available is False
+
+    coordinator.data = None
+    assert button.available is False
+
+    coordinator.last_update_success = False
+    assert button.available is False
+
+
+async def test_button_setup_entry(hass: HomeAssistant, coordinator: MagicMock) -> None:
     """Test the async_setup_entry function."""
     entry = MagicMock()
-    coordinator = AsyncMock()
-    coordinator.async_request_refresh = AsyncMock()
     entry.runtime_data = MagicMock(coordinator=coordinator)
-    async_add_entities = AsyncMock()
+    async_add_entities = MagicMock()
 
     await async_setup_entry(hass, entry, async_add_entities)
 
-    # Convert the generator expression to a list
-    sensors = list(async_add_entities.call_args[0][0])
+    buttons = list(async_add_entities.call_args[0][0])
 
-    # Assert that async_add_entities was called with a list of the expected sensors
     assert async_add_entities.call_count == 1
-    assert len(sensors) == len(ENTITY_DESCRIPTIONS)
+    assert len(buttons) == len(ENTITY_DESCRIPTIONS)
