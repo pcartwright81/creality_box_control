@@ -18,7 +18,6 @@ class CrealityBoxEntity(CoordinatorEntity[CrealityBoxDataUpdateCoordinator]):
     """Defines a base Creality Box entity."""
 
     _attr_has_entity_name = True
-    _attr_icon = "mdi:printer-3d"
 
     def __init__(
         self,
@@ -29,12 +28,20 @@ class CrealityBoxEntity(CoordinatorEntity[CrealityBoxDataUpdateCoordinator]):
         super().__init__(coordinator)
         self.entity_description = description
 
-        self._attr_unique_id = (
-            f"{coordinator.data.did_string}_{description.key}".lower()
+        did_string = (
+            (coordinator.data.did_string or "").strip() if coordinator.data else ""
         )
+        device_id = (
+            did_string
+            or coordinator.config_entry.unique_id
+            or coordinator.config_entry.entry_id
+        )
+
+        self._attr_unique_id = f"{device_id}_{description.key}".lower()
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, coordinator.data.did_string)},
+            identifiers={(DOMAIN, device_id)},
             name=coordinator.config_entry.title,
             manufacturer="Creality",
-            model=coordinator.data.model,
+            model=coordinator.data.model if coordinator.data else None,
+            sw_version=coordinator.data.box_version if coordinator.data else None,
         )

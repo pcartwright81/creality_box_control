@@ -10,8 +10,13 @@
       }
     },
     "error": {
-      "connection": "Unable to connect to the server.",
+      "connection": "Unable to connect to the Creality Box.",
+      "invalid_host": "Invalid IP address or hostname.",
+      "invalid_response": "Received an invalid response from the Creality Box.",
       "unknown": "Unknown error occurred."
+    },
+    "abort": {
+      "already_configured": "This Creality Box is already configured."
     }
   }
 }

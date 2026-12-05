@@ -4,8 +4,10 @@ from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 import pytest
+from homeassistant.const import CONF_HOST
+from homeassistant.helpers.entity import EntityDescription
 
-from custom_components.creality_box_control.const import DOMAIN, HOST, MODEL
+from custom_components.creality_box_control.const import DOMAIN
 from custom_components.creality_box_control.entity import CrealityBoxEntity
 from tests import TEST_CONFIG_ENTRY_ID, TEST_HOST, TEST_MODEL, TEST_TITLE
 
@@ -16,13 +18,12 @@ if TYPE_CHECKING:
 @pytest.fixture
 def coordinator(mock_box_info: BoxInfo) -> MagicMock:
     """Mock the coordinator."""
-    # We pass the REAL Pydantic object (mock_box_info) as 'data'
-    # This ensures .did_string returns a real string "CR-BOX_12345"
     return MagicMock(
         data=mock_box_info,
         config_entry=MagicMock(
-            data={HOST: TEST_HOST, MODEL: TEST_MODEL},
+            data={CONF_HOST: TEST_HOST},
             entry_id=TEST_CONFIG_ENTRY_ID,
+            unique_id=mock_box_info.did_string,
             title=TEST_TITLE,
             domain=DOMAIN,
         ),
@@ -30,27 +31,47 @@ def coordinator(mock_box_info: BoxInfo) -> MagicMock:
 
 
 async def test_entity(coordinator: MagicMock, mock_box_info: BoxInfo) -> None:
-    """Test the entity."""
-    # Arrange
-    entity_description = MagicMock(key="test_key", name="Test Name")
-
-    # Act
+    """Test the entity device_info and unique_id."""
+    entity_description = EntityDescription(key="test_key", name="Test Name")
     entity = CrealityBoxEntity(coordinator=coordinator, description=entity_description)
 
-    # Assert
-    # The expected string is constructed from the mock_box_info data
     expected_unique_id = f"{mock_box_info.did_string}_{entity_description.key}".lower()
 
     assert entity.unique_id == expected_unique_id
-    assert entity.device_info["identifiers"] == {(DOMAIN, mock_box_info.did_string)}  # pyright: ignore[reportOptionalSubscript]
-    assert entity.device_info["name"] == TEST_TITLE  # pyright: ignore[reportOptionalSubscript]
-    assert entity.device_info["model"] == TEST_MODEL  # pyright: ignore[reportOptionalSubscript]
+    assert entity.device_info is not None
+    assert entity.device_info["identifiers"] == {(DOMAIN, mock_box_info.did_string)}
+    assert entity.device_info["name"] == TEST_TITLE
+    assert entity.device_info["model"] == TEST_MODEL
+    assert entity.device_info["sw_version"] == mock_box_info.box_version
 
 
 async def test_entity_attributes(coordinator: MagicMock) -> None:
-    """Test the entity attributes."""
-    entity_description = MagicMock(key="test_key", name="Test Name")
+    """Test the entity attributes do not shadow description icons."""
+    entity_description = EntityDescription(
+        key="test_key", name="Test Name", icon="mdi:test-tube"
+    )
     entity = CrealityBoxEntity(coordinator=coordinator, description=entity_description)
 
-    assert entity.icon == "mdi:printer-3d"
+    assert entity.icon == "mdi:test-tube"
     assert entity.has_entity_name is True
+
+
+async def test_entity_fallback_when_data_none() -> None:
+    """Test fallback to config_entry entry_id when coordinator.data is None."""
+    coordinator = MagicMock(
+        data=None,
+        config_entry=MagicMock(
+            entry_id=TEST_CONFIG_ENTRY_ID,
+            unique_id=None,
+            title=TEST_TITLE,
+            domain=DOMAIN,
+        ),
+    )
+    entity_description = EntityDescription(key="test_key", name="Test Name")
+    entity = CrealityBoxEntity(coordinator=coordinator, description=entity_description)
+
+    assert entity.unique_id == f"{TEST_CONFIG_ENTRY_ID}_test_key".lower()
+    assert entity.device_info is not None
+    assert entity.device_info["identifiers"] == {(DOMAIN, TEST_CONFIG_ENTRY_ID)}
+    assert entity.device_info["model"] is None
+    assert entity.device_info["sw_version"] is None

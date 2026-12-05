@@ -10,11 +10,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from creality_wifi_box_client.creality_wifi_box_client import CrealityWifiBoxClient
-from homeassistant.const import Platform
-from homeassistant.loader import async_get_loaded_integration
+from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 
-from custom_components.creality_box_control.const import HOST, PORT
-
+from .const import REQUEST_TIMEOUT_SECONDS
 from .coordinator import CrealityBoxDataUpdateCoordinator
 from .data import CrealityBoxData
 
@@ -36,19 +34,27 @@ async def async_setup_entry(
     entry: CrealityBoxControlConfigEntry,
 ) -> bool:
     """Set up this integration using UI."""
+    client = CrealityWifiBoxClient(
+        box_ip=entry.data[CONF_HOST],
+        box_port=entry.data[CONF_PORT],
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
     coordinator = CrealityBoxDataUpdateCoordinator(
         hass=hass,
+        config_entry=entry,
+        client=client,
     )
     entry.runtime_data = CrealityBoxData(
-        client=CrealityWifiBoxClient(
-            box_ip=entry.data[HOST], box_port=entry.data[PORT]
-        ),
-        integration=async_get_loaded_integration(hass, entry.domain),
+        client=client,
         coordinator=coordinator,
     )
 
     # https://developers.home-assistant.io/docs/integration_fetching_data#coordinated-single-api-poll-for-data-for-all-entities
-    await coordinator.async_config_entry_first_refresh()
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except Exception:
+        await client.close()
+        raise
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
@@ -61,7 +67,9 @@ async def async_unload_entry(
     entry: CrealityBoxControlConfigEntry,
 ) -> bool:
     """Handle removal of an entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        await entry.runtime_data.client.close()
+    return unload_ok
 
 
 async def async_reload_entry(

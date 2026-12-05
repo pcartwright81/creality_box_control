@@ -11,13 +11,15 @@ requires-python = ">=3.14"
 dependencies = [
     "creality-wifi-box-client==0.1.1",
     "homeassistant==2026.12.0",
-    "pydebug",
 ]
 
 [tool.setuptools.packages.find]
 include = ["custom_components*"]
 
 [project.optional-dependencies]
+dev = [
+    "pyright",
+]
 test = [
     "pytest-homeassistant==2026.12.0",
     "pytest-cov",
@@ -36,13 +38,18 @@ pythonpath = [".", "tests"]  # Added this line to fix imports
 python_files = "test_*.py"
 norecursedirs = [".git", "testing_config"]
 # Let Home Assistant install its httpx alias before respx is imported.
-addopts = "-p no:respx --timeout=150 --cov-report=xml:coverage.xml --cov-report=term-missing --cov=custom_components.creality_box_control --cov-fail-under=100 --disable-socket --allow-unix-socket"
+addopts = "-p no:respx --timeout=150 --cov-branch --cov-report=xml:coverage.xml --cov-report=term-missing --cov=custom_components.creality_box_control --cov-fail-under=100 --disable-socket --allow-unix-socket"
 
 [tool.coverage.report]
 exclude_also = ["raise NotImplementedError", "if TYPE_CHECKING:"]
 
+[tool.pyright]
+extraPaths = ["."]
+reportIncompatibleVariableOverride = "none"
+
 [[tool.pyright.executionEnvironments]]
 root = "tests"
+extraPaths = ["."]
 reportTypedDictNotRequiredAccess = "none"
 
 [tool.ruff]
