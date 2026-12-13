@@ -1,12 +1,19 @@
 """Constants for creality_box_control."""
 
+from datetime import timedelta
 from logging import Logger, getLogger
+from typing import Final
 
-LOGGER: Logger = getLogger(__package__)
+LOGGER: Final[Logger] = getLogger(__package__)
 
-DOMAIN = "creality_box_control"
-DEFAULT_PORT = 81
-REQUEST_TIMEOUT_SECONDS = 10
-PRINT_PAUSE = "print_pause"
-PRINT_RESUME = "print_resume"
-PRINT_STOP = "print_stop"
+DOMAIN: Final = "creality_box_control"
+DEFAULT_PORT: Final = 81
+REQUEST_TIMEOUT_SECONDS: Final = 10
+DEFAULT_SCAN_INTERVAL: Final = timedelta(seconds=10)
+CONNECTED_STATE: Final = 1
+
+PRINT_PAUSE: Final = "print_pause"
+PRINT_RESUME: Final = "print_resume"
+PRINT_STOP: Final = "print_stop"
+
+DOCUMENTATION_URL: Final = "https://github.com/pcartwright81/creality_box_control"

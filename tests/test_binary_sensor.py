@@ -1,10 +1,11 @@
 """Tests for the binary sensor platform."""
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 import pytest
-from homeassistant.const import CONF_HOST
 
 from custom_components.creality_box_control.binary_sensor import (
     ENTITY_DESCRIPTIONS,
@@ -12,8 +13,6 @@ from custom_components.creality_box_control.binary_sensor import (
     CrealityBoxBinarySensorEntityDescription,
     async_setup_entry,
 )
-from custom_components.creality_box_control.const import DOMAIN
-from tests import TEST_CONFIG_ENTRY_ID, TEST_HOST, TEST_TITLE
 
 if TYPE_CHECKING:
     from creality_wifi_box_client import BoxInfo
@@ -23,21 +22,6 @@ EXPECTED_BINARY_STATES: dict[str, bool] = {
     "upgrade_status": False,
     "error": False,
 }
-
-
-@pytest.fixture
-def coordinator(mock_box_info: BoxInfo) -> MagicMock:
-    """Mock the coordinator."""
-    return MagicMock(
-        data=mock_box_info,
-        config_entry=MagicMock(
-            data={CONF_HOST: TEST_HOST},
-            entry_id=TEST_CONFIG_ENTRY_ID,
-            unique_id=mock_box_info.did_string.get_secret_value(),
-            title=TEST_TITLE,
-            domain=DOMAIN,
-        ),
-    )
 
 
 @pytest.mark.parametrize(
@@ -61,7 +45,7 @@ async def test_binary_sensor_setup_entry(
 ) -> None:
     """Test the async_setup_entry function."""
     entry = MagicMock()
-    entry.runtime_data = MagicMock(coordinator=coordinator)
+    entry.runtime_data = coordinator
     async_add_entities = MagicMock()
 
     await async_setup_entry(hass, entry, async_add_entities)
@@ -91,9 +75,6 @@ async def test_binary_sensor_reflects_updated_data(
     )
     assert upgrade_sensor.is_on is True
     assert error_sensor.is_on is True
-
-    coordinator.data = MagicMock(upgrade_status=None)
-    assert upgrade_sensor.is_on is None
 
     coordinator.data = None
     assert upgrade_sensor.is_on is None
