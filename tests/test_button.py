@@ -1,10 +1,12 @@
 """Tests for the button platform."""
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from homeassistant.const import CONF_HOST, CONF_PORT
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.creality_box_control.button import (
     ENTITY_DESCRIPTIONS,
@@ -13,11 +15,11 @@ from custom_components.creality_box_control.button import (
     async_setup_entry,
 )
 from custom_components.creality_box_control.const import (
+    DOMAIN,
     PRINT_PAUSE,
     PRINT_RESUME,
     PRINT_STOP,
 )
-from tests import TEST_CONFIG_ENTRY_ID, TEST_HOST, TEST_PORT, TEST_TITLE
 
 if TYPE_CHECKING:
     from creality_wifi_box_client import BoxInfo
@@ -28,23 +30,6 @@ BUTTON_CLIENT_METHODS: dict[str, str] = {
     PRINT_RESUME: "resume_print",
     PRINT_STOP: "stop_print",
 }
-
-
-@pytest.fixture
-def coordinator(mock_box_info: BoxInfo) -> MagicMock:
-    """Mock the coordinator."""
-    coordinator = MagicMock(
-        data=mock_box_info,
-        last_update_success=True,
-        config_entry=MagicMock(
-            data={CONF_HOST: TEST_HOST, CONF_PORT: TEST_PORT},
-            entry_id=TEST_CONFIG_ENTRY_ID,
-            unique_id=mock_box_info.did_string.get_secret_value(),
-            title=TEST_TITLE,
-        ),
-    )
-    coordinator.async_execute_command = AsyncMock()
-    return coordinator
 
 
 @pytest.mark.parametrize(
@@ -93,10 +78,28 @@ async def test_button_availability(coordinator: MagicMock) -> None:
     assert button.available is False
 
 
+async def test_button_press_when_unavailable_raises(
+    coordinator: MagicMock, mock_box_info: BoxInfo
+) -> None:
+    """Test pressing a button when disconnected raises HomeAssistantError."""
+    coordinator.data = mock_box_info.model_copy(update={"connect": 0})
+    button = CrealityBoxButton(
+        coordinator=coordinator,
+        entity_description=ENTITY_DESCRIPTIONS[0],
+    )
+
+    with pytest.raises(HomeAssistantError) as exc_info:
+        await button.async_press()
+
+    assert exc_info.value.translation_domain == DOMAIN
+    assert exc_info.value.translation_key == "printer_unavailable"
+    coordinator.async_execute_command.assert_not_awaited()
+
+
 async def test_button_setup_entry(hass: HomeAssistant, coordinator: MagicMock) -> None:
     """Test the async_setup_entry function."""
     entry = MagicMock()
-    entry.runtime_data = MagicMock(coordinator=coordinator)
+    entry.runtime_data = coordinator
     async_add_entities = MagicMock()
 
     await async_setup_entry(hass, entry, async_add_entities)

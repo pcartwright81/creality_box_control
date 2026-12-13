@@ -7,6 +7,14 @@
           "host": "Host",
           "port": "Port"
         }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Creality Box",
+        "description": "Update the connection details for your Creality Box.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        }
       }
     },
     "error": {
@@ -16,7 +24,75 @@
       "unknown": "Unknown error occurred."
     },
     "abort": {
-      "already_configured": "This Creality Box is already configured."
+      "already_configured": "This Creality Box is already configured.",
+      "unique_id_mismatch": "The Creality Box at this address does not match the configured device."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "upgrade_status": {
+        "name": "Upgrade Available"
+      },
+      "error": {
+        "name": "Error"
+      }
+    },
+    "button": {
+      "print_pause": {
+        "name": "Pause Print"
+      },
+      "print_resume": {
+        "name": "Resume Print"
+      },
+      "print_stop": {
+        "name": "Stop Print"
+      }
+    },
+    "sensor": {
+      "wanip": {
+        "name": "IP Address"
+      },
+      "state": {
+        "name": "Current State"
+      },
+      "print_job_time": {
+        "name": "Time Running"
+      },
+      "print_left_time": {
+        "name": "Time Left"
+      },
+      "print_name": {
+        "name": "Currently Printing"
+      },
+      "nozzle_temp": {
+        "name": "Nozzle Temp"
+      },
+      "bed_temp": {
+        "name": "Bed Temp"
+      },
+      "print_progress": {
+        "name": "Job Percentage"
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_config": {
+      "message": "Invalid configuration for the Creality Box integration."
+    },
+    "update_timeout": {
+      "message": "Timed out communicating with the Creality Box at {host}."
+    },
+    "update_error": {
+      "message": "Error communicating with the Creality Box: {error}"
+    },
+    "command_timeout": {
+      "message": "Timed out executing command {command}."
+    },
+    "command_error": {
+      "message": "Failed to execute command {command}: {error}"
+    },
+    "printer_unavailable": {
+      "message": "The printer is not connected to the Creality Box."
     }
   }
 }
