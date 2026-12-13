@@ -86,10 +86,10 @@
       "message": "Error communicating with the Creality Box: {error}"
     },
     "command_timeout": {
-      "message": "Timed out executing command '{command}'."
+      "message": "Timed out executing command {command}."
     },
     "command_error": {
-      "message": "Failed to execute command '{command}': {error}"
+      "message": "Failed to execute command {command}: {error}"
     },
     "printer_unavailable": {
       "message": "The printer is not connected to the Creality Box."
