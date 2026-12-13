@@ -9,8 +9,8 @@ description = "Home Assistant Custom Component"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "creality-wifi-box-client==0.2.0",
-    "homeassistant==2026.12.0",
+    "creality-wifi-box-client==0.2.1",
+    "homeassistant==2026.12.2",
 ]
 
 [tool.setuptools.packages.find]
@@ -21,11 +21,11 @@ dev = [
     "pyright",
 ]
 test = [
-    "pytest-homeassistant==2026.12.0",
+    "pytest-homeassistant==2026.12.2",
     "pytest-cov",
     "pytest-mock",
     "pytest-timeout",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     "pycares==5.2.1",
     "pycognito>=2024.5.1,<2025",
 ]
