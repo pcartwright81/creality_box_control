@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "creality-wifi-box-client==0.2.1",
-    "homeassistant==2026.12.2",
+    "homeassistant @ https://github.com/home-assistant/core/archive/66f8a325db057882ab14d7d807d9b76b31ec0c62.tar.gz",
 ]
 
 [tool.setuptools.packages.find]
@@ -21,7 +21,7 @@ dev = [
     "pyright",
 ]
 test = [
-    "pytest-homeassistant==2026.12.2",
+    "pytest-homeassistant @ https://github.com/home-assistant/core/archive/66f8a325db057882ab14d7d807d9b76b31ec0c62.tar.gz#subdirectory=packages/pytest-homeassistant",
     "pytest-cov",
     "pytest-mock",
     "pytest-timeout",
